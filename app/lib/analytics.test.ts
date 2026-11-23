@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { Trade } from "./types";
 import {
+  accountPctSum,
+  accountReturns,
+  dailyAccountReturns,
+  percentOfStart,
   averageLoss,
   byDayOfWeek,
   byDirection,
@@ -14,6 +18,7 @@ import {
   normalizeDate,
   profitFactor,
   rHistogram,
+  returnsByPeriod,
   rMultiples,
   sharpeRatio,
   sortinoRatio,
@@ -231,5 +236,139 @@ describe("calendar grid", () => {
       lossWarning: false,
       tradeWarning: false,
     });
+  });
+});
+
+describe("per-account returns", () => {
+  const a1 = "acc-1";
+  const a2 = "acc-2";
+
+  it("keeps each account's monthly figure separate", () => {
+    const months = returnsByPeriod(
+      [
+        mk({ id: "a", date: "2026-03-02", accountId: a1, pnl: 300 }),
+        mk({ id: "b", date: "2026-03-04", accountId: a1, pnl: -100 }),
+        mk({ id: "c", date: "2026-03-06", accountId: a2, pnl: 50 }),
+        mk({ id: "d", date: "2026-02-27", accountId: a2, pnl: 999 }), // other month
+      ],
+      [a1, a2],
+      "month",
+      2026,
+    );
+    expect(months).toHaveLength(12);
+    expect(months[0].accounts).toEqual([]);
+    expect(months[1].accounts).toEqual([{ accountId: a2, pnl: 999, trades: 1 }]);
+    expect(months[2].accounts).toEqual([
+      { accountId: a1, pnl: 200, trades: 2 },
+      { accountId: a2, pnl: 50, trades: 1 },
+    ]);
+    expect(months[2].trades).toBe(3);
+    // The month is never collapsed onto one account's balance.
+    expect(months[2].accounts[0].pnl).not.toBe(250);
+  });
+
+  it("lists the years that hold trades, oldest first", () => {
+    const years = returnsByPeriod(
+      [
+        mk({ id: "a", date: "2025-12-30", accountId: a1, pnl: 10 }),
+        mk({ id: "b", date: "2026-01-02", accountId: a2, pnl: 20 }),
+        mk({ id: "c", date: "2026-06-02", accountId: a1, pnl: -5 }),
+      ],
+      [a1, a2],
+      "year",
+      2026,
+    );
+    expect(years.map((y) => y.key)).toEqual(["2025", "2026"]);
+    expect(years[1].accounts).toEqual([
+      { accountId: a1, pnl: -5, trades: 1 },
+      { accountId: a2, pnl: 20, trades: 1 },
+    ]);
+  });
+
+  it("ignores accounts that were not selected", () => {
+    const months = returnsByPeriod(
+      [
+        mk({ id: "a", date: "2026-03-02", accountId: a1, pnl: 100 }),
+        mk({ id: "b", date: "2026-03-03", accountId: "acc-3", pnl: 5000 }),
+      ],
+      [a1],
+      "month",
+      2026,
+    );
+    expect(months[2].accounts).toEqual([{ accountId: a1, pnl: 100, trades: 1 }]);
+  });
+
+  it("adds the return across a payout reset instead of restarting it", () => {
+    // +2,000 in January, payout takes the balance back to zero, +500 in March:
+    // the year's return is 2,500, not 500.
+    const trades = [
+      mk({ id: "a", date: "2026-01-10", accountId: a1, pnl: 2000 }),
+      mk({ id: "b", date: "2026-03-10", accountId: a1, pnl: 500 }),
+    ];
+    const months = returnsByPeriod(trades, [a1], "month", 2026);
+    expect(months[0].accounts).toEqual([{ accountId: a1, pnl: 2000, trades: 1 }]);
+    expect(months[2].accounts).toEqual([{ accountId: a1, pnl: 500, trades: 1 }]);
+    expect(accountReturns(trades, [a1])).toEqual([{ accountId: a1, pnl: 2500, trades: 2 }]);
+  });
+
+  it("keeps a selected account with no trades in the all-time total", () => {
+    const totals = accountReturns(
+      [mk({ id: "a", date: "2026-01-10", accountId: a1, pnl: 120 })],
+      [a1, a2],
+    );
+    expect(totals).toEqual([
+      { accountId: a1, pnl: 120, trades: 1 },
+      { accountId: a2, pnl: 0, trades: 0 },
+    ]);
+  });
+
+  it("returns a percentage of the starting balance, null without a base", () => {
+    expect(percentOfStart(250, 10000)).toBe(2.5);
+    expect(percentOfStart(-100, 10000)).toBe(-1);
+    expect(percentOfStart(250, 0)).toBeNull();
+  });
+
+  it("gives every day its own per-account percentages", () => {
+    const days = dailyAccountReturns(
+      [
+        mk({ id: "a", date: "2026-03-02", accountId: a1, pnl: 200 }),
+        mk({ id: "b", date: "2026-03-02", accountId: a2, pnl: -40 }),
+        mk({ id: "c", date: "2026-03-05", accountId: a1, pnl: 100 }),
+        mk({ id: "d", date: "2026-03-05", accountId: "acc-3", pnl: 999 }), // not selected
+        mk({ id: "e", date: "2026-04-01", accountId: a1, pnl: 999 }), // other month
+      ],
+      [
+        { id: a1, initialBalance: 10000 },
+        { id: a2, initialBalance: 2000 },
+      ],
+      2026,
+      2,
+    );
+    expect(days.map((d) => d.date)).toEqual(["2026-03-02", "2026-03-05"]);
+    expect(days[0].day).toBe(2);
+    expect(days[0].accounts).toEqual([
+      { accountId: a1, pnl: 200, pct: 2, trades: 1 },
+      { accountId: a2, pnl: -40, pct: -2, trades: 1 },
+    ]);
+    // The cell's figure is the sum of the account percentages (+2 and -2), not
+    // a percentage of a merged balance.
+    expect(days[0].pct).toBe(0);
+    expect(days[0].trades).toBe(2);
+    expect(days[1].accounts).toEqual([{ accountId: a1, pnl: 100, pct: 1, trades: 1 }]);
+    expect(days[1].pct).toBe(1);
+  });
+
+  it("adds account percentages instead of weighting by balance", () => {
+    const rows = [
+      { accountId: a1, pnl: 200 },  // +2% of 10,000
+      { accountId: a2, pnl: 400 },  // +20% of 2,000
+    ];
+    expect(accountPctSum(rows, [
+      { id: a1, initialBalance: 10000 },
+      { id: a2, initialBalance: 2000 },
+    ])).toBe(22);
+    // A base-less account contributes nothing rather than dividing by zero.
+    expect(accountPctSum([{ accountId: a2, pnl: 400 }], [{ id: a2, initialBalance: 0 }])).toBeNull();
+    expect(accountPctSum([], [])).toBeNull();
   });
 });

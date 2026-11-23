@@ -1,9 +1,14 @@
 "use client";
 import { t as tr } from "../lib/i18n";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useApp } from "../context/AppContext";
+import { useSettings } from "../hooks/useSettings";
 import { Account } from "../lib/types";
-import { Wallet, Plus, Check, Trash2, ChevronDown, Pencil } from "lucide-react";
+import {
+  accountPctSum, accountReturns, dailyAccountReturns, leadingBlanks,
+  returnsByPeriod, weekdayHeaders,
+} from "../lib/analytics";
+import { Wallet, Plus, Check, Trash2, ChevronDown, ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 
 // Supported trading platforms. Add more here as needed —
 // the list drives the create-account dropdown and nothing else.
@@ -22,6 +27,12 @@ const selectStyle: React.CSSProperties = {
   cursor: "pointer", paddingRight: "36px",
 };
 
+const stepButton: React.CSSProperties = {
+  display: "flex", alignItems: "center", justifyContent: "center",
+  padding: "5px", borderRadius: "6px", border: "1px solid var(--border)",
+  background: "transparent", color: "var(--text-secondary)", cursor: "pointer",
+};
+
 function SelectWrapper({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ position: "relative" }}>
@@ -36,6 +47,7 @@ function SelectWrapper({ children }: { children: React.ReactNode }) {
 
 export default function AccountsPage() {
   const { accounts, activeAccount, setActiveAccount, addAccount, updateAccount, allTrades } = useApp();
+  const { settings } = useSettings();
   const [showForm, setShowForm]           = useState(accounts.length === 0);
   const [name, setName]                   = useState("");
   const [platform, setPlatform]           = useState(PLATFORMS[0]);
@@ -47,6 +59,9 @@ export default function AccountsPage() {
   const [balanceDraft, setBalanceDraft]   = useState("");
   const [editingName, setEditingName]     = useState<string | null>(null);
   const [nameDraft, setNameDraft]         = useState("");
+  const [returnView, setReturnView]       = useState<"month" | "year">("month");
+  const [returnYear, setReturnYear]       = useState(new Date().getFullYear());
+  const [returnMonth, setReturnMonth]     = useState(new Date().getMonth());
 
   // Live equity is the starting balance plus every closed trade on this
   // account. It is the figure a trader actually checks, so it leads the card
@@ -61,6 +76,41 @@ export default function AccountsPage() {
 
   const fmtAmount = (currency: string, value: number, signed = false) =>
     `${signed && value > 0 ? "+" : value < 0 ? "-" : ""}${currency} ${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  // Returns read as percentages of each account's starting balance, like the
+  // Calendar tab. The calendar shows one combined figure: every account's
+  // percentage is added (a $2k and a $20k account then weigh the same), and
+  // those accounts are never merged into one balance.
+  const accountIds      = accounts.map((a) => a.id);
+  const returnTotals    = accountReturns(allTrades, accountIds);
+  const returnPeriods   = returnsByPeriod(allTrades, accountIds, "month", returnYear);
+  const returnDays      = dailyAccountReturns(allTrades, accounts, returnYear, returnMonth);
+  const returnDayByDate = new Map(returnDays.map((d) => [d.date, d]));
+  const totalPct        = accountPctSum(returnTotals, accounts);
+  const totalTrades     = returnTotals.reduce((sum, row) => sum + row.trades, 0);
+  const monthPeriod     = returnPeriods[returnMonth];
+  const monthPct        = monthPeriod ? accountPctSum(monthPeriod.accounts, accounts) : null;
+  const returnLocale    = settings.language === "hu" ? "hu-HU" : "en-US";
+  const monthName       = (month: number) =>
+    new Date(returnYear, month, 1).toLocaleDateString(returnLocale, { month: "long" });
+  const weekdays        = weekdayHeaders(settings.weekStart);
+  const firstBlank      = leadingBlanks(new Date(returnYear, returnMonth, 1), settings.weekStart);
+  const daysInMonth     = new Date(returnYear, returnMonth + 1, 0).getDate();
+  const weekRows        = Math.ceil((firstBlank + daysInMonth) / 7);
+  const today           = new Date();
+  const fmtPct = (pct: number | null) =>
+    pct === null ? "—" : `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+  const pctColor = (pct: number | null) =>
+    pct === null || pct === 0
+      ? "var(--text-muted)"
+      : pct > 0 ? "var(--profit)" : "var(--loss)";
+  const stepReturnMonth = (dir: -1 | 1) => {
+    const next = new Date(returnYear, returnMonth + dir, 1);
+    setReturnYear(next.getFullYear());
+    setReturnMonth(next.getMonth());
+  };
+  const returnDateKey = (day: number) =>
+    `${returnYear}-${String(returnMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
   const handleSaveBalance = async (account: Account) => {
     const value = parseFloat(balanceDraft);
@@ -436,6 +486,205 @@ export default function AccountsPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Returns per account — never summed into one balance. A payout resets
+          the account to zero, not the record of what it made. */}
+      {accounts.length > 0 && (
+        <div style={{
+          background: "var(--bg-card)", border: "1px solid var(--border)",
+          borderRadius: "16px", padding: "24px", marginTop: "24px",
+        }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap" }}>
+            <div>
+              <h3 style={{ fontSize: "15px", fontWeight: "700", color: "var(--text-primary)", marginBottom: "4px" }}>
+                {tr("Returns by period")}
+              </h3>
+              <p style={{ fontSize: "12px", color: "var(--text-secondary)", maxWidth: "560px", lineHeight: 1.5 }}>
+                {tr("Combined percentage return by day, month or year.")}
+              </p>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <div style={{ display: "flex", background: "var(--bg-secondary)", border: "1px solid var(--border)", borderRadius: "8px", padding: "2px" }}>
+                {(["month", "year"] as const).map((view) => (
+                  <button
+                    key={view}
+                    onClick={() => setReturnView(view)}
+                    style={{
+                      padding: "5px 12px", borderRadius: "6px", border: "none",
+                      background: returnView === view ? "var(--accent-green-dim)" : "transparent",
+                      color: returnView === view ? "var(--accent-green)" : "var(--text-secondary)",
+                      fontSize: "12px", fontWeight: "600", cursor: "pointer",
+                      fontFamily: "'DM Sans', sans-serif",
+                    }}
+                  >
+                    {tr(view === "month" ? "Month" : "Year")}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                <button
+                  onClick={() => (returnView === "month" ? stepReturnMonth(-1) : setReturnYear(returnYear - 1))}
+                  aria-label={tr(returnView === "month" ? "Previous month" : "Previous year")}
+                  style={stepButton}
+                >
+                  <ChevronLeft size={13} />
+                </button>
+                <span style={{
+                  fontSize: "12px", fontWeight: "700", color: "var(--text-primary)",
+                  minWidth: returnView === "month" ? "116px" : "44px", textAlign: "center",
+                }}>
+                  {returnView === "month" ? `${monthName(returnMonth)} ${returnYear}` : returnYear}
+                </span>
+                <button
+                  onClick={() => (returnView === "month" ? stepReturnMonth(1) : setReturnYear(returnYear + 1))}
+                  aria-label={tr(returnView === "month" ? "Next month" : "Next year")}
+                  style={stepButton}
+                >
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+              {returnView === "month" && (
+                <span style={{ fontSize: "12px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                  {tr("Month Return")}{" "}
+                  <span style={{ fontWeight: "700", color: pctColor(monthPct) }}>{fmtPct(monthPct)}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Total return: the figure a payout cannot reset. */}
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginTop: "20px" }}>
+            <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-primary)" }}>
+              {tr("Total return")}
+            </span>
+            <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+              {tr("Each account adds its own % of its starting balance, so a payout reset cannot erase it.")}
+            </span>
+          </div>
+          <div style={{
+            display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap",
+            background: "var(--bg-secondary)", border: "1px solid var(--border)",
+            borderRadius: "12px", padding: "12px 16px", marginTop: "8px",
+          }}>
+            <span style={{ fontSize: "24px", fontWeight: "800", color: pctColor(totalPct), letterSpacing: "-0.4px" }}>
+              {fmtPct(totalPct)}
+            </span>
+            <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+              {totalTrades} {tr("trades")}
+            </span>
+          </div>
+
+          {/* Month view: the Calendar tab's day grid, with each account's own
+              return in the cell. Year view: the same figures per month. */}
+          {returnView === "month" ? (
+            <div style={{
+              border: "1px solid var(--border)", borderRadius: "12px",
+              overflow: "hidden", marginTop: "20px",
+            }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", borderBottom: "1px solid var(--border)" }}>
+                {weekdays.map((day) => (
+                  <div key={day} style={{
+                    padding: "10px 8px", textAlign: "center",
+                    fontSize: "11px", fontWeight: "600", color: "var(--text-muted)",
+                    letterSpacing: "0.5px",
+                  }}>
+                    {tr(day)}
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
+                {Array.from({ length: weekRows }).map((_, row) => (
+                  <Fragment key={row}>
+                    {Array.from({ length: 7 }).map((_, col) => {
+                      const day = row * 7 + col - firstBlank + 1;
+                      if (day < 1 || day > daysInMonth) {
+                        return (
+                          <div key={col} style={{
+                            minHeight: "90px", borderRight: "1px solid var(--border)",
+                            borderBottom: "1px solid var(--border)",
+                            background: "var(--calendar-empty)",
+                          }} />
+                        );
+                      }
+                      const entry = returnDayByDate.get(returnDateKey(day));
+                      const isToday =
+                        day === today.getDate() &&
+                        returnMonth === today.getMonth() &&
+                        returnYear === today.getFullYear();
+                      return (
+                        <div key={col} style={{
+                          minHeight: "90px", padding: "8px",
+                          borderRight: "1px solid var(--border)",
+                          borderBottom: "1px solid var(--border)",
+                          display: "flex", flexDirection: "column", gap: "3px",
+                        }}>
+                          <div style={{
+                            fontSize: "12px", fontWeight: isToday ? "800" : "500",
+                            color: isToday ? "var(--accent-green)" : "var(--text-secondary)",
+                            marginBottom: "2px",
+                          }}>
+                            {day}
+                          </div>
+                          {entry && (
+                            <div>
+                              <div style={{ fontSize: "13px", fontWeight: "700", color: pctColor(entry.pct) }}>
+                                {fmtPct(entry.pct)}
+                              </div>
+                              <div style={{ fontSize: "10px", color: "var(--text-muted)", marginTop: "2px" }}>
+                                {entry.trades} {tr("trades")}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", marginTop: "20px" }}>
+              {returnPeriods.map((period) => (
+                <div
+                  key={period.key}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => { setReturnMonth(period.month ?? 0); setReturnView("month"); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setReturnMonth(period.month ?? 0);
+                      setReturnView("month");
+                    }
+                  }}
+                  style={{
+                    textAlign: "left", background: "var(--bg-secondary)",
+                    border: "1px solid var(--border)", borderRadius: "12px",
+                    padding: "12px 14px", minHeight: "86px", cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", marginBottom: "8px" }}>
+                    <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-primary)" }}>
+                      {monthName(period.month ?? 0)}
+                    </span>
+                    {period.trades > 0 && (
+                      <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>
+                        {period.trades} {tr("trades")}
+                      </span>
+                    )}
+                  </div>
+                  <span style={{
+                    fontSize: "18px", fontWeight: "700",
+                    color: pctColor(accountPctSum(period.accounts, accounts)),
+                  }}>
+                    {fmtPct(accountPctSum(period.accounts, accounts))}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

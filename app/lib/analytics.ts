@@ -246,6 +246,217 @@ export function monthWeeks(
   return rows;
 }
 
+// ─── Per-account returns ────────────────────────────────────────────────
+
+// The Accounts page shows every account's return side by side, so a period is
+// never summed into one balance. A payout is a cash event, not a loss: the
+// trades before and after it still belong to the same return series, which is
+// why these helpers bucket on the trade date only and never read a running
+// balance or `initialBalance`.
+export interface AccountReturn {
+  accountId: string;
+  pnl: number;
+  trades: number;
+}
+
+export interface ReturnPeriod {
+  /** "2026-03" for a month bucket, "2026" for a year bucket. */
+  key: string;
+  year: number;
+  /** 0-11 for a month bucket, null for a year bucket. */
+  month: number | null;
+  trades: number;
+  /** Only accounts with trades in the period, in the order they were passed. */
+  accounts: AccountReturn[];
+}
+
+type ReturnPocket = { pnl: number; trades: number };
+
+function returnBucketDate(date: string | undefined): { year: string; month: string } | null {
+  const match = /^(\d{4})-(\d{2})/.exec(normalizeDate(date || ""));
+  return match ? { year: match[1], month: match[2] } : null;
+}
+
+export function returnsByPeriod(
+  trades: Trade[],
+  accountIds: string[],
+  mode: "month" | "year",
+  year: number,
+): ReturnPeriod[] {
+  const wanted = new Set(accountIds);
+  const pockets = new Map<string, Map<string, ReturnPocket>>();
+  const years = new Set<number>();
+
+  for (const t of trades) {
+    if (!t.accountId || !wanted.has(t.accountId)) continue;
+    const bucket = returnBucketDate(t.date);
+    if (!bucket) continue;
+    const bucketYear = Number(bucket.year);
+    if (mode === "month" && bucketYear !== year) continue;
+    years.add(bucketYear);
+
+    const key = mode === "month" ? `${bucket.year}-${bucket.month}` : bucket.year;
+    let perAccount = pockets.get(key);
+    if (!perAccount) {
+      perAccount = new Map<string, ReturnPocket>();
+      pockets.set(key, perAccount);
+    }
+    const cell = perAccount.get(t.accountId) ?? { pnl: 0, trades: 0 };
+    cell.pnl += Number.isFinite(t.pnl) ? t.pnl : 0;
+    cell.trades += 1;
+    perAccount.set(t.accountId, cell);
+  }
+
+  // A month view always shows all twelve months, so the calendar does not
+  // change height between an empty and a traded year. A year view shows only
+  // years that actually hold a trade for the selected accounts.
+  const keys: { key: string; year: number; month: number | null }[] =
+    mode === "month"
+      ? Array.from({ length: 12 }, (_, month) => ({
+          key: `${year}-${String(month + 1).padStart(2, "0")}`,
+          year,
+          month,
+        }))
+      : [...years]
+          .sort((a, b) => a - b)
+          .map((y) => ({ key: String(y), year: y, month: null }));
+
+  return keys.map(({ key, year: bucketYear, month }) => {
+    const perAccount = pockets.get(key) ?? new Map<string, ReturnPocket>();
+    const accounts = accountIds
+      .map((accountId) => {
+        const cell = perAccount.get(accountId);
+        return cell
+          ? { accountId, pnl: parseFloat(cell.pnl.toFixed(2)), trades: cell.trades }
+          : null;
+      })
+      .filter((row): row is AccountReturn => row !== null);
+    return {
+      key,
+      year: bucketYear,
+      month,
+      trades: accounts.reduce((sum, row) => sum + row.trades, 0),
+      accounts,
+    };
+  });
+}
+
+// All-time return per account — the figure that survives a payout, because it
+// adds up the closed trades rather than reading the account's balance. Zero is
+// returned for an account with no trades so the strip keeps every selected
+// account instead of silently dropping one.
+export function accountReturns(trades: Trade[], accountIds: string[]): AccountReturn[] {
+  const wanted = new Set(accountIds);
+  const totals = new Map<string, ReturnPocket>();
+  for (const t of trades) {
+    if (!t.accountId || !wanted.has(t.accountId)) continue;
+    const cell = totals.get(t.accountId) ?? { pnl: 0, trades: 0 };
+    cell.pnl += Number.isFinite(t.pnl) ? t.pnl : 0;
+    cell.trades += 1;
+    totals.set(t.accountId, cell);
+  }
+  return accountIds.map((accountId) => {
+    const cell = totals.get(accountId) ?? { pnl: 0, trades: 0 };
+    return { accountId, pnl: parseFloat(cell.pnl.toFixed(2)), trades: cell.trades };
+  });
+}
+
+// A return as a share of the account's starting balance. The Calendar tab and
+// this calendar both read percentages, so a $2k and a $20k account are
+// comparable; a zero balance has no meaningful base and returns null.
+export function percentOfStart(pnl: number, initialBalance: number): number | null {
+  return initialBalance > 0 ? (pnl / initialBalance) * 100 : null;
+}
+
+// The combined figure the Accounts calendar renders: each account contributes
+// its own percentage of its starting balance and those percentages are added.
+// Accounts are never merged into one balance, so a $2k and a $20k account carry
+// the same weight. Null when none of the rows has a starting balance.
+export function accountPctSum(
+  rows: { accountId: string; pnl: number }[],
+  accounts: { id: string; initialBalance: number }[],
+): number | null {
+  const base = new Map(accounts.map((a) => [a.id, a.initialBalance]));
+  const pcts = rows
+    .map((row) => percentOfStart(row.pnl, base.get(row.accountId) ?? 0))
+    .filter((pct): pct is number => pct !== null);
+  return pcts.length ? pcts.reduce((sum, pct) => sum + pct, 0) : null;
+}
+
+export interface AccountDayReturn {
+  accountId: string;
+  pnl: number;
+  /** % of that account's starting balance, null when it has none. */
+  pct: number | null;
+  trades: number;
+}
+
+export interface ReturnDay {
+  /** Normalized YYYY-MM-DD, so the caller can look a cell up by its date. */
+  date: string;
+  day: number;
+  /** Sum of the day's per-account percentages. */
+  pct: number | null;
+  trades: number;
+  accounts: AccountDayReturn[];
+}
+
+// Only days that hold a trade for one of the selected accounts are returned;
+// the calendar paints the rest of its cells empty. Each account keeps its own
+// percentage, so a green account is never averaged into a red one.
+export function dailyAccountReturns(
+  trades: Trade[],
+  accounts: { id: string; initialBalance: number }[],
+  year: number,
+  month: number,
+): ReturnDay[] {
+  const base = new Map(accounts.map((a) => [a.id, a.initialBalance]));
+  const order = accounts.map((a) => a.id);
+  const pockets = new Map<string, Map<string, ReturnPocket>>();
+
+  for (const t of trades) {
+    if (!t.accountId || !base.has(t.accountId)) continue;
+    const bucket = returnBucketDate(t.date);
+    if (!bucket) continue;
+    if (Number(bucket.year) !== year || Number(bucket.month) - 1 !== month) continue;
+
+    const date = normalizeDate(t.date).slice(0, 10);
+    let perAccount = pockets.get(date);
+    if (!perAccount) {
+      perAccount = new Map<string, ReturnPocket>();
+      pockets.set(date, perAccount);
+    }
+    const cell = perAccount.get(t.accountId) ?? { pnl: 0, trades: 0 };
+    cell.pnl += Number.isFinite(t.pnl) ? t.pnl : 0;
+    cell.trades += 1;
+    perAccount.set(t.accountId, cell);
+  }
+
+  return [...pockets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, perAccount]) => {
+      const rows = order
+        .map((accountId) => {
+          const cell = perAccount.get(accountId);
+          if (!cell) return null;
+          return {
+            accountId,
+            pnl: parseFloat(cell.pnl.toFixed(2)),
+            pct: percentOfStart(cell.pnl, base.get(accountId) ?? 0),
+            trades: cell.trades,
+          };
+        })
+        .filter((row): row is AccountDayReturn => row !== null);
+      return {
+        date,
+        day: Number(date.slice(8, 10)),
+        pct: accountPctSum(rows, accounts),
+        trades: rows.reduce((sum, row) => sum + row.trades, 0),
+        accounts: rows,
+      };
+    });
+}
+
 export interface DayRisk {
   lossBreached: boolean;
   tradeBreached: boolean;

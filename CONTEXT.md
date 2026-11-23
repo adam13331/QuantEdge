@@ -16,6 +16,15 @@ changed, say so in one line and leave the rest untouched. This file answers
 
 ## In flight (uncommitted)
 
+- Returns calendar on Accounts (2026-11-23): `returnsByPeriod` /
+  `accountReturns` / `percentOfStart` / `accountPctSum` / `dailyAccountReturns`
+  in `analytics.ts` and a "Returns by period" section on `AccountsPage`. One
+  combined figure only: each account's % of its starting balance is summed
+  (`accountPctSum`), never a merged balance and never a balance-weighted
+  average. Month view is the Calendar-tab day grid with one % per day, Year view
+  is 12 clickable month cards, and the all-time strip is the same summed %. The
+  series is built from trade dates, never a running balance, so a payout reset
+  cannot restart it. Eight new vitest cases; `MAP.md` updated.
 - Payout tracker on the Prop Firm tab (2026-11-04): new `PropLedgerEntry`
   table (signed `amount`, fees negative; cascade from `Account`, migration
   `20261104122800_prop_ledger`), `/api/prop-ledger` GET/POST/DELETE which owns
@@ -167,6 +176,50 @@ changed, say so in one line and leave the rest untouched. This file answers
   recreate a second map file.
 
 ## Session log
+
+- 2026-11-23 — Accounts page returns calendar, simplified to one combined
+  figure: the sum of every account's % of its starting balance
+  (`accountPctSum`), not a per-account list, a merged balance or a weighted
+  average. `percentOfStart` / `dailyAccountReturns` / `returnsByPeriod` /
+  `accountReturns` supply the buckets. Month view reuses the Calendar tab's grid
+  (weekday headers, leading blanks, 90px cells, ‹ › month navigation) with one %
+  and its trade count per day plus a "Month Return" figure; Year view is 12
+  clickable month cards with one % each; an all-time summed % strip sits above
+  them. i18n keys added to `i18n.hu.common.ts`. Verified: tsc clean, vitest
+  29/29, i18n-check 0 missing, per-file eslint clean, `next build` green
+  (16 routes). Not viewed in a browser.
+
+- 2026-11-17 — Node runtime upgraded to v24.22.0 (nvm; npm 11.19.1) after a
+  security advisory. Verified on the new runtime: `tsc --noEmit` clean, `npm
+  test` 21/21, `next build` (Turbopack) and `next build --webpack` both green
+  with all 16 routes, dev server ready in 1.7s and `GET /api/trades` returning
+  all 89 rows — so Prisma 5.22 works on Node 24. The first build failed with
+  Turbopack `spawning node pooled process … ENOENT`; that was stale `.next`
+  from the pre-upgrade build, not the upgrade — `rm -rf .next` fixed it, so the
+  2026-11-04 "Turbopack is broken in this shell, use webpack" note no longer
+  holds. `npm audit --omit=dev` still reports one moderate: `next`
+  16.3.0–16.4.4 (GHSA-mfr8-8qww-v76h) — patched in 16.4.5+, and it only affects
+  `use cache` + `unstable_cache`, neither of which the app uses. Dev-only
+  criticals remain in the vitest 3 / tinypool and typescript-eslint chains.
+  No `engines` field or `.nvmrc`, so the Node version is still unrecorded.
+  No code changes; working tree clean, `MAP.md` unchanged.
+
+- 2026-11-17 — Next.js 16.4.3 → 16.4.6 prepared on branch
+  `upgrade/next-16.4.6` in the worktree `../QuantEdge-next-16.4.6` (commit
+  `effdcbd`), fixing the GHSA-mfr8-8qww-v76h advisory above, plus
+  `experimental.agentUpgrade: "security"` in `next.config.ts` (the option is in
+  16.4.6's config schema, values `security` / `latest` / `experimental-future`).
+  `npm audit --omit=dev` is now **0 vulnerabilities**; the dev-only vitest/
+  typescript-eslint advisories are unchanged. Verified in that worktree:
+  `next --version` 16.4.6, tsc clean, vitest 21/21, `next build` green (16
+  routes, config accepted with no warnings), dev server serving `/` and
+  `/api/trades` (89 rows) from a copy of the journal DB, copy deleted after.
+  Merged into `main` (fast-forward `756ab56..effdcbd`) with `npm install` run
+  in the main tree. The stale v16.4.3 dev server still holding :3000 (its banner
+  is what kept printing the advisory) was stopped and restarted on 16.4.6;
+  `npm run dev` now starts clean with no security notice. Not pushed; the
+  temporary worktree was removed and branch `upgrade/next-16.4.6` kept (it is
+  the same commit as `main`) in case a PR is wanted later.
 
 - 2026-11-16 — Recommended three, all done. **(1) Tests:** `vitest` 3 (pinned
   because vitest 5 wants `@types/node` ≥22 and this project pins 20), `npm test`,
