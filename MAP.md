@@ -201,8 +201,8 @@ upsert) · `playbook` 67 · `accounts` 59 · `templates` 58 ·
 `update/restart` 15 · `trades/clear` 11 · `prop-ledger` 78 (GET/POST/DELETE,
 writes the fee/payout sign)
 
-Prisma models: `Account` · `Trade` (44 fields, incl. `plannedRisk`,
-`durationMin`, `mae`/`mfe`, `exitReason`, `magic`, `legs`, `averagedDown`,
+Prisma models: `Account` · `Trade` (48 fields, incl. `plannedRisk`,
+`durationMin`, `mae`/`mfe`/`postCloseMfe`, `exitReason`, `magic`, `legs`, `averagedDown`,
 `balanceAfter`, `atr`/`spread`/`dayRange`, `followedPlan`/`mistakeTags`/
 `confidence`, `setupVersion`, `isForwardTest`) · `PropLedgerEntry` (challenge
 fee/payout ledger, signed `amount`, `firm` captured at save time, cascade from

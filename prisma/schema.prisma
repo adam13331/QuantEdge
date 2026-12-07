@@ -43,6 +43,7 @@ model Trade {
   durationMin  Float?    // exact hold time from MetaTrader, minutes
   mae          Float?
   mfe          Float?
+  postCloseMfe Float?    // best excursion reached after the position closed (from the exporter)
   exitReason   String?   // stop-loss | take-profit | manual | expert | ... (from DEAL_REASON)
   magic        Int?      // EA magic number; 0 means placed by hand
   legs         Int?      // number of entry deals (1 = a single entry)

@@ -433,3 +433,13 @@ values and placeholder parity. Updated `MAP.md`.
   `prisma-client` generator migration, and `typescript` 5 → 7 breaks
   `eslint-config-next`'s peer range (`>=4.8.4 <6.1.0`). Verified: tsc clean,
   eslint 10 loads the flat config, vitest 29/29, `next build` green (16 routes).
+
+- 2026-12-07 — Fixed CSV import 500 (`Unknown argument postCloseMfe`): the
+  MetaTrader parser had been writing `postCloseMfe` (from the exporter's
+  "Post Close MFE" column) since the audit, but `Trade` had no such column, so
+  every `/api/trades` upsert was rejected. Added `Trade.postCloseMfe Float?`,
+  migration `20261207000000_add_post_close_mfe` (additive ALTER TABLE, live DB
+  backed up to `%TEMP%/qe-postclosemfe-backup/` first), and regenerated the
+  Prisma client. Checked the exact route payload (upsert with `postCloseMfe`)
+  against a copy of the migrated DB: value stored as 3.5, row deleted. tsc
+  clean, vitest 29/29. Uncommitted.
