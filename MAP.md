@@ -48,7 +48,7 @@ fall back to a keyword grep in the same file — the file itself will be right.
 | Settings default | `app/hooks/useSettings.ts`: add a field to `Settings` (~3) and to `DEFAULTS`. localStorage-backed, merged on load |
 | Translate a new string | Wrap the copy in `tr(...)` (`import { t as tr } from "../lib/i18n"`) and add the English text as a key to the matching `app/lib/i18n.hu.*.ts`. Keys are the English source; generated sentences are matched with every figure masked to `{0}`, `{1}`. Run `node scripts/i18n-check.js` — it fails on a missing key, an untranslated value or placeholder drift |
 | Show a trade time | `formatTime(value, settings.timeFormat)` from `app/lib/time.ts` (~7) — stored times stay 24h `HH:MM`; Calendar drawer, journal stat pills and the PDF pass the setting through. Never splice `entryTime` into JSX raw |
-| Returns calendar on Accounts | `app/lib/analytics.ts` `returnsByPeriod` 280 / `accountReturns` 348 / `percentOfStart` 367 / `accountPctSum` 375 / `dailyAccountReturns` 407 → `app/pages/AccountsPage.tsx` "Returns by period": one combined figure per day/month = the sum of each account's % of its starting balance (never a merged balance or a balance-weighted average). Month view is the Calendar-tab day grid; Year view is 12 clickable month cards; the all-time strip is the same summed % |
+| Returns calendar on Accounts | `app/lib/analytics.ts` `returnsByPeriod` 280 / `accountReturns` 348 / `percentOfStart` 367 / `accountPctSum` 375 / `dailyAccountReturns` 407 → `app/pages/AccountsPage.tsx` "Returns by period": one combined figure per day/month = the sum of each account's % of its starting balance (never a merged balance or a balance-weighted average). two sections: "Returns" (monthly / yearly / overall tiles in that order, all the same summed %) and, below it, "Returns by period" (Month view is the Calendar-tab day grid, Year view is 12 clickable month cards) |
 | Calendar day drawer / weekly totals / day risk flags | `app/pages/CalendarPage.tsx` — the page filters the global `dateRange` + `symbolFilter` itself (it is not under `useAnalyticsSummary`), and every derived figure comes from `monthWeeks` / `dayRisk` / `byDirection` / `tradeR` in `app/lib/analytics.ts`. Never sum a week or test a limit inline |
 | Prop-firm challenge math | `app/lib/analytics.ts` `ChallengeConfig` ~710 → `challengeStatus` ~806 → `simulateChallenge` ~944; UI in `app/components/PropFirmPanel.tsx` |
 | Challenge fees and payouts | `prisma/schema.prisma` `PropLedgerEntry` 145 → `app/api/prop-ledger/route.ts` (owns the signed amount: fees negative) → `app/lib/analytics.ts` `payoutSummary` 1205 / `payoutCurve` 1248 → `app/components/PayoutTracker.tsx`, mounted on the prop-firm **Funded ROI** subtab |
@@ -188,9 +188,8 @@ with direction split, ‹ › day stepping, missing-notes dimming, risk-flag cel
 inline trade add) · `PropFirmPage` 24 (thin shell over `PropFirmPanel`) ·
 `PlaybookPage` 1103 (`ExperimentsPanel` 934) · `ReviewPage` 170 ·
 `ImportPage` 520 · `ExportPage` 828 ·
-`AccountsPage` 692 (account cards plus the "Returns by period" calendar: summed
-percentage per day in the Calendar-tab grid, Month/Year view, all-time summed
-% strip, clickable year cards) · `JournalEditorPage` 767 · `SettingsPage` 858
+`AccountsPage` 719 (account cards plus two return sections — "Returns" tiles and the "Returns by period" calendar: summed
+percentage per day in the Calendar-tab grid, Month/Year view, clickable year cards) · `JournalEditorPage` 767 · `SettingsPage` 858
 (`Section` 52 takes `tone`; Risk Controls and Danger zone near the end)
 
 API routes: `exporter` (serves `scripts/QuantEdgeExport.mq5` as a download) ·

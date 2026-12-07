@@ -443,3 +443,21 @@ values and placeholder parity. Updated `MAP.md`.
   Prisma client. Checked the exact route payload (upsert with `postCloseMfe`)
   against a copy of the migrated DB: value stored as 3.5, row deleted. tsc
   clean, vitest 29/29. Uncommitted.
+
+- 2026-12-07 — Accounts: the single "Total return" strip became three tiles
+  in the order Monthly, Yearly, Overall. Monthly and Yearly follow the
+  calendar's selected month/year (`monthPeriod` / a `returnsByPeriod(...,
+  "year", ...)` bucket), Overall stays all-time; all three are `accountPctSum`,
+  so they cannot disagree with the calendar below. The duplicate "Month
+  Return" chip in the header was removed. New i18n keys: `Monthly return`,
+  `Yearly return`, `Overall return`. Verified: tsc clean, vitest 29/29,
+  i18n-check 0 missing, per-file eslint clean. Not viewed in a browser.
+
+- 2026-12-07 — Accounts: the three returns and the calendar now sit in two
+  cards. The first is titled "Returns" and holds only the Monthly, Yearly and
+  Overall tiles (same `accountPctSum` values, same order); the second keeps
+  the original "Returns by period" header with the Month/Year switch and the
+  ‹ › stepper, and holds the day grid / year cards. Both are inside one
+  `accounts.length > 0` fragment. New i18n keys: `Returns` and its subtitle.
+  Verified: tsc clean, vitest 29/29, i18n-check 0 missing, per-file eslint
+  clean. Not viewed in a browser.
