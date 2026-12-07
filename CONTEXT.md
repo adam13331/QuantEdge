@@ -9,8 +9,8 @@ changed, say so in one line and leave the rest untouched. This file answers
 - **Date:** 2026-11-04 · **Branch:** `main` · **Head:** `d2fe6b5`
 - **Version:** `package.json` says 0.1.0; the fork is based on Journedge v4.0.0
   (MIT). No git tag exists yet, so the updater has no release to offer.
-- **Stack:** Next.js ^16.4.3 · React 19.2.3 · TypeScript 5 · Prisma 5.22 /
-  SQLite · Recharts · react-pdf · Tailwind v4
+- **Stack:** Next.js ^16.5.0 · React 19.3.1 · TypeScript 5.9 · Prisma 5.22 /
+  SQLite · Recharts 3.11 · react-pdf 4.9 · Tailwind v4 · ESLint 10 · vitest 5
 - **Repo:** `adam13331/QuantEdge`. In-app updater targets this repo; the fork
   has **no published release yet**, so the updater reports that clearly.
 
@@ -422,3 +422,14 @@ values and placeholder parity. Updated `MAP.md`.
   `MAP.md`, `AGENTS.md`, `README.md` and the changelog.
 - 2026-10-31 — Created `MAP.md` (token-efficient agent navigator), deleted
   `REPO_MAP.md`, added this file, added the doc-maintenance rule to `AGENTS.md`.
+
+- 2026-12-07 — Dependency refresh: every in-range bump via `npm update`, plus
+  majors `next` / `eslint-config-next` 16.4.6 → 16.5.0, `react` / `react-dom`
+  19.2.3 → 19.3.1, `vitest` 3 → 5, `eslint` 9 → 10, `lucide-react` 0.575 → 1.88
+  and `@types/node` 20 → 26 (vitest 5 needs ≥22). `npm audit` is now **0
+  vulnerabilities** (was 2 critical + 1 moderate, all in the dev-only
+  vitest / tinypool / @vitest-mocker chain). Held back deliberately because each
+  needs its own change: `prisma` 5 → 7 requires `prisma.config.ts` and the
+  `prisma-client` generator migration, and `typescript` 5 → 7 breaks
+  `eslint-config-next`'s peer range (`>=4.8.4 <6.1.0`). Verified: tsc clean,
+  eslint 10 loads the flat config, vitest 29/29, `next build` green (16 routes).
